@@ -230,7 +230,7 @@ endif ()
 # Packaging: `cmake --install build/<preset> --prefix <dir>` lays out a release folder.
 # LM_LLVM_DIR (an LLVM bin directory) supplies the bundled clang and lld-link / ld.lld.
 set(LM_LLVM_DIR "${_cxx_dir}" CACHE PATH "LLVM bin directory whose clang and lld-link (Windows) / ld.lld (Linux) are bundled on install")
-install(TARGETS LuigisMansionRecomp RUNTIME DESTINATION .)
+install(TARGETS LuigisMansionRecomp RUNTIME DESTINATION . BUNDLE DESTINATION .)
 install(FILES NOTICE.md DESTINATION .)
 install(FILES data/pipelines.bin DESTINATION .)
 install(FILES packaging/LLVM-LICENSE.TXT DESTINATION llvm)
@@ -320,11 +320,21 @@ if (EXISTS ${LM_DOL})
         endif ()
         list(APPEND _recomp_files ${LM_RECOMP_DIR}/funcs_${_i}.cpp)
     endforeach ()
+    # LM_HOST_RECOMPILE: an lmrecompile built for the build machine, for cross builds (iOS: docs/IOS.md)
+    # whose own lmrecompile cannot run here.
+    set(LM_HOST_RECOMPILE "" CACHE FILEPATH "lmrecompile built for the build machine (cross builds)")
+    if (LM_HOST_RECOMPILE)
+        set(_recomp_tool ${LM_HOST_RECOMPILE})
+        set(_recomp_tool_dep ${LM_HOST_RECOMPILE})
+    else ()
+        set(_recomp_tool lmrecompile)
+        set(_recomp_tool_dep lmrecompile)
+    endif ()
     add_custom_command(
         OUTPUT ${_recomp_files} ${LM_RECOMP_DIR}/funcs.h ${LM_RECOMP_DIR}/summary.txt
-        COMMAND lmrecompile --dol ${LM_DOL} --version ${LM_DOL_VERSION} ${_recomp_cfg}
+        COMMAND ${_recomp_tool} --dol ${LM_DOL} --version ${LM_DOL_VERSION} ${_recomp_cfg}
             --hooks ${CMAKE_SOURCE_DIR}/tools/recomp/hooks.txt --out ${LM_RECOMP_DIR}
-        DEPENDS lmrecompile ${LM_DOL} ${_recomp_deps} ${CMAKE_SOURCE_DIR}/tools/recomp/hooks.txt
+        DEPENDS ${_recomp_tool_dep} ${LM_DOL} ${_recomp_deps} ${CMAKE_SOURCE_DIR}/tools/recomp/hooks.txt
         COMMENT "Recompiling ${LM_DOL}"
         VERBATIM)
 
@@ -337,6 +347,35 @@ if (EXISTS ${LM_DOL})
         set_source_files_properties(${_recomp_files} PROPERTIES COMPILE_OPTIONS "/clang:-Wno-unused-label;/clang:-Wno-unused-variable")
     else ()
         set_source_files_properties(${_recomp_files} PROPERTIES COMPILE_OPTIONS "-Wno-unused-label;-Wno-unused-variable")
+    endif ()
+    if (IOS)
+        # The iPhone / iPad app (docs/IOS.md): lmrecomp.app, the disc in its Documents folder.
+        set(LM_IOS_BUNDLE_ID "com.lmrecomp.ios" CACHE STRING "iOS app bundle identifier")
+        set_target_properties(lmrecomp PROPERTIES
+            MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/packaging/ios/Info.plist.in
+            MACOSX_BUNDLE_GUI_IDENTIFIER ${LM_IOS_BUNDLE_ID}
+            MACOSX_BUNDLE_BUNDLE_NAME "Luigi's Mansion"
+            MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+            MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
+        # LM_IOS_ICON: an image of your own for the icon (scaled to each size with sips; never committed),
+        # else packaging/ios/icon
+        set(LM_IOS_ICON "" CACHE FILEPATH "Image for the iOS app icon (default: packaging/ios/icon)")
+        if (LM_IOS_ICON)
+            foreach (_icon "AppIcon60x60@2x.png:120" "AppIcon60x60@3x.png:180" "AppIcon76x76@2x~ipad.png:152"
+                           "AppIcon83.5x83.5@2x~ipad.png:167")
+                string(REPLACE ":" ";" _icon ${_icon})
+                list(GET _icon 0 _name)
+                list(GET _icon 1 _size)
+                add_custom_command(TARGET lmrecomp POST_BUILD
+                    COMMAND sips -s format png -z ${_size} ${_size} ${LM_IOS_ICON} --out $<TARGET_FILE_DIR:lmrecomp>/${_name}
+                    > /dev/null)
+            endforeach ()
+        else ()
+            file(GLOB _ios_icons ${CMAKE_SOURCE_DIR}/packaging/ios/icon/AppIcon*x*.png)
+            add_custom_command(TARGET lmrecomp POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_ios_icons} $<TARGET_FILE_DIR:lmrecomp>)
+        endif ()
     endif ()
 else ()
     message(STATUS "LM_DOL not found (${LM_DOL}); skipping the lmrecomp developer build")

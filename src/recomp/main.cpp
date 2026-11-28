@@ -9,6 +9,12 @@
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_messagebox.h>
 #include <SDL3/SDL_video.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#include <SDL3/SDL_main.h>  // (iOS: SDL runs main inside UIApplicationMain)
+#endif
 
 #include "port/crash_handler.h"
 #include "port/dol.h"
@@ -143,6 +149,21 @@ void logCallback(AuroraLogLevel level, const char* module, const char* message, 
 #ifdef LM_STATIC_MODULE
 std::string findDisc(const char* gameId) {
     if (!port::options().disc.empty()) return port::options().disc;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // iOS: the disc in the app's Documents folder (Files app / Finder), <game ID>.iso / .rvz, else any disc image there
+    if (const char* home = std::getenv("HOME")) {
+        const std::filesystem::path docs = std::filesystem::path(home) / "Documents";
+        for (const char* ext : {".iso", ".rvz", ".gcm", ".ciso", ".nfs"})
+            if (const auto p = docs / (std::string(gameId) + ext); std::filesystem::exists(p)) return p.string();
+        std::error_code ec;
+        for (const auto& e : std::filesystem::directory_iterator(docs, ec)) {
+            std::string ext = e.path().extension().string();
+            for (char& ch : ext) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+            if (ext == ".iso" || ext == ".rvz" || ext == ".gcm") return e.path().string();
+        }
+    }
+    return {};
+#endif
     for (auto dir = std::filesystem::current_path();; dir = dir.parent_path()) {
         const auto candidate = dir / "orig" / (std::string(gameId) + ".iso");
         if (std::filesystem::exists(candidate)) return candidate.string();
@@ -225,8 +246,10 @@ int main(int argc, char* argv[]) {
 #endif
     // Updates (docs/SETUP.md "Updates"): remove what a finished update left, then look for a newer
     // release in the background (never blocks; the F1 menu shows the result).
+#if !(defined(__APPLE__) && TARGET_OS_IPHONE)  // (iOS: the app is installed and updated by the sideloading tool)
     port::update::cleanupAfterUpdate();
     port::update::startupCheck();
+#endif
     // A data folder too deep for the files Aurora writes with plain paths (docs/SETUP.md "Long paths").
     if (const std::string p = port::dataPathProblem(); !p.empty()) {
         std::fprintf(stderr, "%s\n", p.c_str());
@@ -284,6 +307,11 @@ int main(int argc, char* argv[]) {
     if (!sCacheOverride.empty()) config.cachePath = sCacheOverride.c_str();
     const port::Options& opts = port::options();
     config.startFullscreen = opts.fullscreen || port::settings().video.fullscreen;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // iOS: fullscreen hides the status bar; the home indicator fades out while playing
+    config.startFullscreen = true;
+    SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "1");
+#endif
     config.windowWidth = opts.windowWidth;
     config.windowHeight = opts.windowHeight;
     if (!config.windowWidth && opts.aspectRatio > 0.0f) {  // fixed aspect: open a window of that shape

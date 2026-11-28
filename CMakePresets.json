@@ -55,6 +55,34 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       }
+    },
+    {
+      "name": "ios",
+      "displayName": "iOS arm64 (Apple clang, Ninja; lmrecomp as an app; docs/IOS.md)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_SYSROOT": "iphoneos",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "16.0",
+        "CMAKE_C_COMPILER": "/usr/bin/clang",
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++",
+        "CMAKE_TRY_COMPILE_TARGET_TYPE": "STATIC_LIBRARY",
+        "CMAKE_IGNORE_PREFIX_PATH": "/opt/homebrew;/usr/local",
+        "AURORA_SDL3_PROVIDER": "vendor",
+        "AURORA_NOD_PROVIDER": "vendor",
+        "AURORA_NOD_LINKAGE": "static",
+        "Rust_CARGO_TARGET": "aarch64-apple-ios",
+        "AURORA_DAWN_LINKAGE": "static",
+        "CMAKE_DISABLE_FIND_PACKAGE_PkgConfig": "ON"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
     }
   ],
   "buildPresets": [
@@ -69,6 +97,10 @@
     {
       "name": "macos-clang",
       "configurePreset": "macos-clang"
+    },
+    {
+      "name": "ios",
+      "configurePreset": "ios"
     }
   ]
 }

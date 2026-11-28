@@ -24,6 +24,7 @@
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #include <sys/sysctl.h>
+#include <TargetConditionals.h>
 #endif
 
 namespace port {
@@ -693,6 +694,10 @@ std::filesystem::path configDir() {
 }
 
 std::filesystem::path dataDir() {
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    // iOS: the app's Documents folder (Files app): memory cards and texture packs beside the disc
+    if (const char* home = std::getenv("HOME"); home && home[0]) return std::filesystem::path(home) / "Documents";
+#endif
     const auto& l = dataLocation();
     return l.portable ? l.root : sysDir(Kind::Data, true);
 }
