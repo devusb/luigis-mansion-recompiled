@@ -27,6 +27,9 @@
 #include <aurora/aurora.h>
 #include <imgui.h>
 #include <imgui_internal.h>
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
 #include <SDL3/SDL.h>
 
 #include <dolphin/vi.h>
@@ -598,7 +601,11 @@ void startHint() {
                                         ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
                                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings |
                                         ImGuiWindowFlags_NoMove;
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+    if (ImGui::Begin("##start_hint", nullptr, kFlags)) ImGui::TextUnformatted("View + Start or a three-finger tap: Settings");
+#else
     if (ImGui::Begin("##start_hint", nullptr, kFlags)) ImGui::TextUnformatted("Press F1 to open Settings");
+#endif
     ImGui::End();
     ImGui::PopStyleVar();
 }
@@ -2009,9 +2016,32 @@ void shutdown() {
 void handleEvent(const SDL_Event& ev) {
     if (recomp::controls::handleEvent(ev)) return;  // binding capture owns the key
     if (recomp::dev::handleKey(ev)) return;
-    if (ev.type != SDL_EVENT_KEY_DOWN || ev.key.repeat) return;
-    if (ev.key.key == SDLK_F1) sOpen = !sOpen;
-    else if (ev.key.key == SDLK_ESCAPE && sOpen) sOpen = false;
+    // Without a keyboard (iPhone, iPad): Back / View / Share / - and Start pressed together, or a three-finger tap
+    if (ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+        (ev.gbutton.button == SDL_GAMEPAD_BUTTON_START || ev.gbutton.button == SDL_GAMEPAD_BUTTON_BACK)) {
+        const SDL_GamepadButton other =
+            ev.gbutton.button == SDL_GAMEPAD_BUTTON_START ? SDL_GAMEPAD_BUTTON_BACK : SDL_GAMEPAD_BUTTON_START;
+        if (SDL_Gamepad* g = SDL_GetGamepadFromID(ev.gbutton.which); g && SDL_GetGamepadButton(g, other)) sOpen = !sOpen;
+    } else if (ev.type == SDL_EVENT_FINGER_DOWN) {
+        int n = 0;
+        if (SDL_Finger** f = SDL_GetTouchFingers(ev.tfinger.touchID, &n)) {
+            SDL_free(f);
+            if (n == 3) sOpen = !sOpen;
+        }
+    }
+    // Aurora turns SDL's touch-to-mouse events off: a finger is ImGui's pointer while the menu is open, and a
+    // controller moves through it (ImGui's gamepad navigation; the game gets neutral input meanwhile)
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    if (sOpen && (ev.type == SDL_EVENT_FINGER_DOWN || ev.type == SDL_EVENT_FINGER_MOTION || ev.type == SDL_EVENT_FINGER_UP)) {
+        io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
+        io.AddMousePosEvent(ev.tfinger.x * io.DisplaySize.x, ev.tfinger.y * io.DisplaySize.y);
+        if (ev.type != SDL_EVENT_FINGER_MOTION) io.AddMouseButtonEvent(0, ev.type == SDL_EVENT_FINGER_DOWN);
+    }
+    if (ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat) {
+        if (ev.key.key == SDLK_F1) sOpen = !sOpen;
+        else if (ev.key.key == SDLK_ESCAPE && sOpen) sOpen = false;
+    }
     if (!sOpen && sDirty) {
         port::saveSettings();
         sDirty = false;
